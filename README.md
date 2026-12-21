@@ -47,17 +47,7 @@ python3 skills/agent-security-audit/scripts/scan.py path/to/repo --out scan.json
 python3 skills/agent-security-audit/scripts/report.py scan.json --out report.html --pdf
 ```
 
-Without a `review.json` the report is marked "scanner only". To see a full report on a deliberately vulnerable sample:
-
-```bash
-python3 tests/make_fixture.py /tmp/vulnerable-agent
-```
-
-## Tests
-
-```bash
-python3 -m unittest discover -s tests -v
-```
+Without a `review.json` the report is marked "scanner only".
 
 ## Limits
 

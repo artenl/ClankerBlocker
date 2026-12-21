@@ -3,3 +3,4 @@ __pycache__/
 scan.json
 review.json
 agent-security-report.*
+tests/
