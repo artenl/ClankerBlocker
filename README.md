@@ -8,7 +8,7 @@ It is static and read-only: nothing in the audited repository is executed, insta
 
 | Target | Examples |
 |---|---|
-| Claude Code, MCP, Agent SDK | `settings.json` permissions and hooks, `.mcp.json`, skills, subagents, commands |
+| Claude Code, MCP, Agent SDK | `settings.json` permissions and hooks, `.mcp.json`, skills, subagents and commands (found by frontmatter, wherever they live), plugin manifests |
 | Agent frameworks | LangChain, LangGraph, CrewAI, AutoGen, LlamaIndex, OpenAI and Anthropic SDK code (Python, JS/TS) |
 | No-code automation | n8n workflow exports in depth; Flowise and Dify code nodes; secrets in any export |
 | Surrounding infrastructure | Dockerfiles, Compose and Kubernetes YAML, GitHub Actions, Terraform, dependency manifests, `.env` files |

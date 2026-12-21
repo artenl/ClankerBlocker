@@ -189,6 +189,11 @@ def render_finding(f):
     rows = [("Why it matters", esc(f["description"])), ("How to fix", esc(f["fix"]))]
     if f.get("monitor"):
         rows.append(("What to monitor", esc(f["monitor"])))
+    if f.get("locations"):
+        locs = f["locations"]
+        shown = "<br>".join(esc(x) for x in locs[:30])
+        more = f"<br>and {len(locs) - 30} more; the full list is in scan.json" if len(locs) > 30 else ""
+        rows.insert(0, ("Locations", f'<span class="loc">{shown}</span>{more}'))
     if f.get("triage_note"):
         rows.append(("Auditor note", esc(f["triage_note"])))
     if f.get("references"):

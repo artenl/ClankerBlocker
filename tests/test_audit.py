@@ -110,6 +110,30 @@ class CleanFixture(unittest.TestCase):
         self.assertIsNone(summary["sectors"]["memory"])
 
 
+class AgentCollections(unittest.TestCase):
+    """Subagent definitions outside .claude/agents are found by frontmatter; mass hits collapse."""
+
+    def test_frontmatter_detection_and_collapse(self):
+        files = {f"categories/a/agent{i}.md": f"---\nname: a{i}\ndescription: d\ntools: Read, Bash\n---\nWork.\n"
+                 for i in range(12)}
+        files["categories/a/web.md"] = ("---\nname: web\ndescription: d\ntools: Read, Bash(git status:*), WebFetch\n---\n"
+                                        "Setup: npm install -g some-tool\n")
+        files["categories/a/README.md"] = "---\ntitle: notes\n---\ntools: Bash\n"
+        files[".github/workflows/ci.yml"] = "on: pull_request\njobs:\n  t:\n    steps:\n      - run: echo hi\n"
+        result = scan(files)
+        by_rule = {}
+        for f in result["findings"]:
+            by_rule.setdefault(f["rule_id"], []).append(f)
+        self.assertEqual(len(by_rule["AGY006"]), 1)
+        self.assertEqual(len(by_rule["AGY006"][0]["locations"]), 12)
+        self.assertEqual(by_rule["AGY006"][0]["file"], "12 files")
+        self.assertEqual([f["file"] for f in by_rule["AGY008"]], ["categories/a/web.md"])
+        self.assertEqual([f["file"] for f in by_rule["SUP011"]], ["categories/a/web.md"])
+        self.assertIn("INF010", by_rule)
+        page, _ = report.build(result, {})
+        self.assertIn("categories/a/agent11.md:4", page)
+
+
 class Report(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

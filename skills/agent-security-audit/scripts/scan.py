@@ -40,6 +40,8 @@ RISKY_ALLOW = re.compile(
     r"^Bash\(\s*(curl|wget|nc|ncat|ssh|scp|rm|sudo|python3?|node|deno|bun|bash|sh|zsh|eval|npx|uvx|pip3?|npm|docker|kubectl|env)\b[^)]*\*\s*\)$")
 AI_ACTION = re.compile(
     r"(?i)claude-code-(base-)?action|openai/codex-action|run-gemini-cli|gemini-cli|aider|copilot-cli|\bclaude\s+(-p|--print)\b|\bcodex\s+exec\b")
+WEB_TOOL = re.compile(r"(?i)^(WebFetch|WebSearch)\b|browser|chrome|playwright|puppeteer|computer-use|fetch")
+COLLAPSE_AT = 8
 OUTSIDER_TRIGGER = re.compile(r"\b(issue_comment|issues|pull_request_target|discussion(_comment)?|pull_request_review(_comment)?)\b")
 ACTOR_GATE = re.compile(r"author_association|github\.actor\s*==|allowed_(users|bots|non_write_users)|github\.triggering_actor\s*==|permission-level|getCollaboratorPermissionLevel")
 GH_INJECT = re.compile(
@@ -110,7 +112,8 @@ class Scanner:
         self.files_scanned = 0
         self.frameworks = set()
         self.artefacts = {k: [] for k in ("mcp_configs", "claude_settings", "automation_workflows", "agent_docs",
-                                           "dockerfiles", "ci_workflows", "dependency_manifests", "iac", "env_files")}
+                                           "dockerfiles", "ci_workflows", "dependency_manifests", "iac", "env_files",
+                                           "plugin_manifests")}
         self.tool_files = set()
         self.prompt_files = set()
         self.memory_signal = []
@@ -207,6 +210,19 @@ class Scanner:
         for k in kinds:
             self.by_kind[k] = self.by_kind.get(k, 0) + 1
         lines = text.splitlines()
+        if "md" in kinds and "agentdoc" not in kinds and lines and lines[0].strip() == "---":
+            # Subagents, skills and commands are recognised by their frontmatter wherever they live.
+            head = []
+            for ln in lines[1:40]:
+                if ln.strip() == "---":
+                    break
+                head.append(ln)
+            keys = {m.group(1).lower() for m in (re.match(r"([A-Za-z-]+)\s*:", h) for h in head) if m}
+            if "description" in keys and keys & {"name", "tools", "allowed-tools", "argument-hint", "model"}:
+                kinds = kinds | {"agentdoc"}
+                self.by_kind["agentdoc"] = self.by_kind.get("agentdoc", 0) + 1
+        if PurePosixPath(rel).name.lower() in ("plugin.json", "marketplace.json") and ".claude-plugin/" in rel:
+            self.artefacts["plugin_manifests"].append(rel)
         self.line_pass(rel, lines, kinds)
         if kinds & {"py", "js"}:
             self.code_files += 1
@@ -560,6 +576,9 @@ class Scanner:
                 items = [x.strip().strip("\"'[]") for x in re.split(r",(?![^(]*\))", m.group(2))]
                 if any(BROAD_ALLOW.match(x) for x in items if x):
                     self.add("AGY006", rel, i, ln)
+                has_shell = any(re.match(r"Bash\b", x) for x in items)
+                if has_shell and any(WEB_TOOL.search(x) for x in items):
+                    self.add("AGY008", rel, i, ln)
 
     def scan_dockerfile(self, rel, lines):
         last_user, last_from, aliases = None, 1, set()
@@ -605,6 +624,8 @@ class Scanner:
             m = re.search(r"ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.(sha|ref)|refs/pull/", text)
             if m:
                 self.add("INF005", rel, text.count("\n", 0, m.start()) + 1, lines[text.count("\n", 0, m.start())])
+        if not re.search(r"(?m)^\s*permissions:", text) and ".github/workflows/" in rel:
+            self.add("INF010", rel, 1, "no permissions: block")
         on_block = re.search(r"(?ms)^[\"']?on[\"']?:(.*?)(?=^\S)", text + "\nEOF")
         triggers = on_block.group(1) if on_block else ""
         inline = re.search(r"(?m)^[\"']?on[\"']?:\s*(\[.*\]|\w+)\s*$", text)
@@ -658,6 +679,26 @@ class Scanner:
                              detail=f"{pkg} {m.group(2)}: {summary} ({advisory}). Fixed in {fixed}.")
 
     # ------------------------------------------------------------ finish
+    def collapse(self):
+        """Merge a rule that fires in many places into one finding with a location list."""
+        groups = {}
+        for f in self.findings:
+            groups.setdefault((f["rule_id"], f["title"], f["severity"]), []).append(f)
+        out = []
+        for (rule_id, title, sev), items in groups.items():
+            if len(items) <= COLLAPSE_AT:
+                out.extend(items)
+                continue
+            files = sorted({f["file"] for f in items})
+            first = dict(items[0])
+            first["id"] = "CB-" + hashlib.sha1(f"{rule_id}|{title}|{sev}|collapsed".encode()).hexdigest()[:6]
+            first["locations"] = [f"{f['file']}:{f['line']}" if f["line"] else f["file"] for f in items]
+            first["description"] = RULES[rule_id]["description"] + f" Found at {len(items)} locations in {len(files)} file(s)."
+            first["evidence"] = f"e.g. {items[0]['file']}: {items[0]['evidence']}"[:240]
+            first["file"], first["line"] = (f"{len(files)} files" if len(files) > 1 else files[0]), 0
+            out.append(first)
+        self.findings = out
+
     def finish(self):
         for (rule_id, rel), slot in sorted(self.agg.items()):
             ls = sorted(slot["lines"])
@@ -666,6 +707,7 @@ class Scanner:
             self._emit(rule_id, rel, ls[0], slot["evidence"], detail=detail)
         if self.frameworks and self.code_files and not self.logging_signal:
             self._emit("OBS004", "(repository)", 0, "Frameworks: " + ", ".join(sorted(self.frameworks)))
+        self.collapse()
         order = {s: i for i, s in enumerate(["critical", "high", "medium", "low", "info"])}
         self.findings.sort(key=lambda f: (order[f["severity"]], f["sector"], f["file"], f["line"]))
         art = {k: sorted(set(v)) for k, v in self.artefacts.items()}

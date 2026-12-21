@@ -283,6 +283,13 @@ R("AGY006", "agency", "medium", "Skill, command or subagent granted unrestricted
   "List only the tools and command patterns the component needs, e.g. Bash(git status:*) rather than Bash.",
   "Review tool grants when these files change.",
   ["OWASP LLM06:2025 Excessive Agency"])
+R("AGY008", "agency", "medium", "Agent definition combines web or browser access with a shell",
+  "The same agent can read arbitrary web content and run shell commands. A page it fetches can carry instructions, "
+  "and the shell gives those instructions a way to act and to send data out.",
+  "Split the work: one agent that browses with no shell or write tools, and one that runs commands on reviewed "
+  "input only. If both are needed together, restrict Bash to specific command patterns.",
+  "Alert on shell commands issued in the turns that follow a web fetch.",
+  ["OWASP LLM01:2025 Prompt Injection", "OWASP LLM06:2025 Excessive Agency", "OWASP Agentic T2 Tool Misuse"])
 R("AGY007", "agency", "high", "Hook runs a remote or obfuscated command",
   "A hook command downloads and executes content, or decodes and runs it. Hooks run automatically with the "
   "user's privileges, so this is a persistent code execution path for whoever controls the remote content.",
@@ -354,6 +361,13 @@ R("SUP008", "supply_chain", "medium", "Remote script piped to a shell",
   "Download a pinned version, verify its checksum or signature, then run it. Prefer packages from a registry.",
   "Alert on shell processes spawned from curl or wget in CI and builds.",
   ["OWASP LLM03:2025 Supply Chain", "CWE-494"])
+R("SUP011", "supply_chain", "medium", "Agent prompt tells the agent to install or run third-party code",
+  "The agent's instructions include installing a package globally, running a package runner or piping a remote "
+  "script to a shell. An agent with Bash will do this on the user's machine, unpinned, on the author's say-so.",
+  "Remove install commands from agent prompts. Document prerequisites for a human to install, pinned to a version, "
+  "and have the agent check for the tool and stop if it is missing.",
+  "Alert on package installs and remote script execution started by agent sessions.",
+  ["OWASP LLM03:2025 Supply Chain", "CWE-494", "CWE-829"])
 R("SUP009", "supply_chain", "low", "Third-party CI actions not pinned to a commit",
   "Third-party actions are referenced by tag or branch. Tags can be moved, so a compromised action repository "
   "runs with the workflow's token and secrets.",
@@ -442,6 +456,12 @@ R("INF006", "infra", "medium", "Workflow token has write-all permissions",
   "Set permissions: {} at the top and grant each job only the scopes it needs.",
   "Review token permissions when workflows change.",
   ["CWE-269"], "high")
+R("INF010", "infra", "low", "CI workflow has no explicit token permissions",
+  "The workflow does not declare permissions, so the job token gets the repository or organization default, which "
+  "may include write access.",
+  "Add a top-level permissions block with the minimum needed, usually contents: read.",
+  "Review token permissions when workflows change.",
+  ["CWE-269", "CWE-1188"])
 R("INF007", "infra", "medium", "Debug mode enabled on a web server",
   "The service starts with debug enabled, which typically exposes an interactive debugger and stack traces.",
   "Drive debug from an environment variable that is off by default, and never enable it on a reachable interface.",
@@ -558,7 +578,7 @@ LINE_RULES = [
         r"|\bvm\.(?:runInNewContext|runInThisContext|runInContext)\s*\(")),
     ("MEM001", {"py", "js"}, re.compile(r"allow_dangerous_deserialization\s*[:=]\s*[Tt]rue")),
     ("SUP010", {"py"}, re.compile(r"trust_remote_code\s*=\s*True")),
-    ("AGY002", {"py", "js", "json", "yaml", "toml", "shell", "docker", "ci"}, re.compile(
+    ("AGY002", {"py", "js", "json", "yaml", "toml", "shell", "docker", "ci", "agentdoc"}, re.compile(
         r"dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox"
         r"|(?<!\w)--yolo\b|allowDangerouslySkipPermissions|dangerouslyDisableSandbox[\"']?\s*[:=]\s*true")),
     ("AGY005", {"py", "js"}, re.compile(
@@ -575,6 +595,9 @@ LINE_RULES = [
         r"[^)\n]*\b(api_?key|password|passwd|secret|auth_token|access_token)\b")),
     ("SUP008", {"shell", "docker", "ci", "yaml"}, re.compile(
         r"(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|^\s*ADD\s+https?://")),
+    ("SUP011", {"agentdoc"}, re.compile(
+        r"(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|\bnpm\s+(?:install|i)\s+(?:-g|--global)\b|\bpipx?\s+install\s+(?!-r\b)\S"
+        r"|\bnpx\s+(?:-y\s+|--yes\s+)\S|\buvx\s+\S|\bclaude\s+mcp\s+add\b")),
     ("SUP007", {"reqs", "shell", "docker", "ci"}, re.compile(
         r"--extra-index-url|--trusted-host|pip3?\s+install[^\n]*\bgit\+https?://(?![^\s]*@[0-9a-f]{40})|^\s*git\+https?://(?![^\s]*@[0-9a-f]{40})")),
     ("INF003", {"yaml", "shell", "ci"}, re.compile(
