@@ -252,6 +252,9 @@ class Scanner:
             self.scan_env(rel, lines)
         if "tf" in kinds or ("yaml" in kinds and re.search(r"(?m)^(apiVersion|services):", text)):
             self.artefacts["iac"].append(rel)
+            if re.search(r"(?m)^services:", text) and re.search(r"(?m)^\s+image:", text) \
+                    and not re.search(r"no-new-privileges|cap_drop", text):
+                self.add("INF011", rel, self.find_line(text, "services:"), "no security_opt or cap_drop on any service")
         if "agentdoc" in kinds:
             self.artefacts["agent_docs"].append(rel)
             self.scan_frontmatter(rel, lines)
@@ -281,8 +284,10 @@ class Scanner:
                 if m and not PLACEHOLDER.search(m.group(2)) and not PLACEHOLDER.search(ln[m.end():m.end() + 1] or "x") \
                         and "env" not in kinds and len(set(m.group(2))) > 5:
                     self.add("SEC002", rel, i, ln)
+            # A commented-out line in a script or config is not live; secrets above are still checked.
+            is_comment = bool(kinds & {"shell", "docker", "yaml", "toml"}) and ln.lstrip().startswith("#")
             for rule_id, rule_kinds, pat in LINE_RULES:
-                if kinds & rule_kinds and pat.search(ln):
+                if not is_comment and kinds & rule_kinds and pat.search(ln):
                     self.add(rule_id, rel, i, ln)
             for m in HIDDEN_UNICODE.finditer(ln):
                 cp = ord(m.group(0))

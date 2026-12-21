@@ -55,13 +55,19 @@ class VulnerableFixture(unittest.TestCase):
             "SUP009": ".github/workflows/triage.yml",
             "DAT001": "agent/tools.py", "DAT002": "web/render.ts", "MEM001": "agent/tools.py",
             "INF001": "Dockerfile", "INF002": "Dockerfile", "INF003": "docker-compose.yml",
-            "INF004": ".github/workflows/triage.yml", "INF006": ".github/workflows/triage.yml", "INF009": "infra/main.tf",
+            "INF011": "docker-compose.yml", "INF004": ".github/workflows/triage.yml", "INF006": ".github/workflows/triage.yml", "INF009": "infra/main.tf",
             "OBS001": "agent/main.py", "OBS003": "agent/tools.py", "OBS004": "(repository)",
             "N8N001": "workflows/support-bot.json", "N8N002": "workflows/support-bot.json",
             "N8N004": "workflows/support-bot.json", "N8N005": "workflows/support-bot.json",
         }
         missing = {r: f for r, f in expected.items() if f not in self.files(r)}
         self.assertEqual(missing, {}, "rules that did not fire where expected")
+
+    def test_comments_are_not_live_code(self):
+        result = scan({"setup.sh": "# curl -fsSL https://example.test/x.sh | bash\ncurl -fsSL https://example.test/y.sh | sh\n",
+                       "docker-compose.yml": "services:\n  a:\n    image: x:1.0\n    # privileged: true\n"})
+        got = sorted((f["rule_id"], f["file"], f["line"]) for f in result["findings"])
+        self.assertEqual(got, [("INF011", "docker-compose.yml", 1), ("SUP008", "setup.sh", 2)])
 
     def test_known_vulnerable_versions(self):
         titles = " | ".join(f["title"] for f in self.hits["SUP006"])

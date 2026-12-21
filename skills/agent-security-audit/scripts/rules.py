@@ -462,6 +462,13 @@ R("INF010", "infra", "low", "CI workflow has no explicit token permissions",
   "Add a top-level permissions block with the minimum needed, usually contents: read.",
   "Review token permissions when workflows change.",
   ["CWE-269", "CWE-1188"])
+R("INF011", "infra", "low", "Compose services run without privilege restrictions",
+  "No service in the compose file sets no-new-privileges or drops capabilities. Containers that run agent code "
+  "keep Docker's default capability set, which widens what a compromised process can do.",
+  "Add security_opt: [\"no-new-privileges:true\"] and cap_drop: [ALL] to each service, adding back only the "
+  "capabilities it needs, and set memory and CPU limits.",
+  "Alert on containers started without these options in the agent stack.",
+  ["CWE-250", "CWE-269"], "medium")
 R("INF007", "infra", "medium", "Debug mode enabled on a web server",
   "The service starts with debug enabled, which typically exposes an interactive debugger and stack traces.",
   "Drive debug from an environment variable that is off by default, and never enable it on a reachable interface.",
